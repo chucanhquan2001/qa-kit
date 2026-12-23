@@ -6,13 +6,13 @@ description: Viết tài liệu nghiệp vụ chức năng và hướng dẫn xu
 # Tài liệu và xuất Word
 
 ## Tài liệu nghiệp vụ (mỗi chức năng một bản, cập nhật dần)
-1. Đọc `${CLAUDE_PLUGIN_ROOT}/references/spec-rules.md` (chuẩn 5 phần), rồi sửa `docs/<x>.md` theo khung `spec-template.md` cùng thư mục.
+1. Đọc `${CLAUDE_PLUGIN_ROOT}/references/spec-rules.md` (chuẩn 5 phần), rồi sửa `docs/<x>.md` theo khung `spec-template.md` cùng thư mục (chỉ đọc khung khi tạo tài liệu mới). Tài liệu đã có thì sửa đúng mục thay đổi, không viết lại cả file.
 2. Viết cho người dùng nghiệp vụ: tên nút, tên màn hình đúng như giao diện; không nhắc API, tên file, tên biến.
 3. Mô tả nghiệp vụ **đã được xác nhận**. Phần mềm chạy khác nghiệp vụ là lỗi, không sửa tài liệu theo. Điểm chưa rõ ghi `[CẦN XÁC NHẬN: câu hỏi cụ thể]` ngay tại chỗ, bản Word sẽ tô vàng.
 4. Mỗi lần sửa: tăng `version`, cập nhật `updated_at`, thêm một dòng `history`, đưa `status` về `draft`.
 
 ## Báo cáo kiểm thử (mỗi lần chạy một bản)
-Lấy từ `runs/<lần chạy>/`. Số liệu và kết luận do trang xuất tính. Trang báo thiếu bằng chứng thì quay lại bổ sung, không đổi trạng thái cho qua.
+Lấy từ `runs/<lần chạy>/result.yaml`; không mở lại ảnh bằng chứng. Số liệu và kết luận do trang xuất tính. Trang báo thiếu bằng chứng thì quay lại bổ sung, không đổi trạng thái cho qua.
 
 ## Xuất Word
 Không tự dàn trang Word bằng cách khác. Hướng dẫn người dùng:

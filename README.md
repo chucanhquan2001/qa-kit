@@ -25,6 +25,12 @@ claude plugin install qa-kit@qa-kit-local
 
 Làm riêng từng bước: `/qa-kit:qa-case`, `/qa-kit:qa-run`, `/qa-kit:qa-doc`.
 
+## Tiết kiệm token
+- Mỗi chức năng một phiên mới, mở đúng thư mục test, không mở repo mã nguồn.
+- Sau khi duyệt test case, có thể mở phiên mới rồi gõ `/qa-kit:qa-run <chức năng>`. Đang chạy dở thì gõ `/qa-kit:qa-run chạy tiếp <run_id>`.
+- Chỉ chạy phần cần: "chạy XLO-01 đến XLO-08", "chỉ chạy lại case lỗi".
+- Tắt connector không dùng. Trả lời các câu hỏi nghiệp vụ trong một tin nhắn.
+
 ## Trong thư mục test
 | Mục | Nội dung |
 |---|---|

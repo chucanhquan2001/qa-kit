@@ -1,6 +1,6 @@
 {
   "name": "qa-kit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Kiểm thử nghiệp vụ trên trình duyệt: soạn test case, chạy test có bằng chứng, xuất tài liệu Word.",
   "author": { "name": "Bộ phận Chuyển đổi số" }
 }

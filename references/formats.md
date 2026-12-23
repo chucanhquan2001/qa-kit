@@ -65,7 +65,7 @@ limitations: [Điều chưa kiểm được]
 results:
   - case: ABC-01
     status: pass            # pass | fail | blocked | not_run
-    note: ""                # bắt buộc với blocked, not_run
+    note: ""                # bắt buộc với blocked, not_run; ghi mã dữ liệu đã tạo
     defects: [LOI-01]       # bắt buộc với fail
     evidence:               # bắt buộc với pass
       - { file: evidence/ABC-01-01.jpg, caption: Đơn xuất hiện trong danh sách }
@@ -85,6 +85,6 @@ defects:
 Trang `xuat-tai-lieu.html` kiểm tra lại các điều này và từ chối xuất nếu sai.
 - Mã case không trùng; đủ `title`, `group`, `priority`, `source`, `steps`, `expected`.
 - `approved` có `approved_by` và `approved_at`.
-- Mỗi case trong `cases.yaml` có đúng một dòng kết quả.
+- Khi kết thúc, mỗi case trong `cases.yaml` có đúng một dòng kết quả. Đang chạy dở thì case chưa có dòng là chưa chạy.
 - `pass` có ảnh, file ảnh tồn tại, là PNG hoặc JPG. `fail` có mã lỗi đã mô tả ở `defects`. `blocked`, `not_run` có `note`.
 - Chuỗi có dấu phẩy hoặc hai chấm nằm trong ngoặc kép.

@@ -14,3 +14,5 @@ Người dùng là nhân viên nghiệp vụ, không biết code. Nói bằng ng
 5. Làm theo `qa-case`. **Dừng chờ duyệt.**
 6. Làm theo `qa-run`. **Dừng chờ xác nhận lỗi.**
 7. Làm theo `qa-doc`.
+
+Mỗi phiên một chức năng. Đọc hướng dẫn của bước nào khi tới bước đó. Mọi kết quả nằm trong file, nên sau khi test case được duyệt có thể gợi ý người dùng mở phiên mới tại cùng thư mục và gõ `/qa-kit:qa-run <chức năng>` cho nhẹ; người dùng muốn làm tiếp thì chạy luôn.
