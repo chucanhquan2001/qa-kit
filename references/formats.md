@@ -1,15 +1,17 @@
 # Định dạng dữ liệu
 
+Mọi đường dẫn tính từ thư mục test đang mở.
+
 Chuỗi có dấu `,`, `:` hoặc `#` phải đặt trong ngoặc kép. Ngày viết `DD/MM/YYYY`.
 
-## 1. `qa/project.yaml`
+## 1. `project.yaml`
 ```yaml
 name: Tên dự án
 base_url: https://...
 allowed_hosts: [ten-mien-test, ten-mien-dang-nhap]
 roles:                      # không ghi mật khẩu
   - { id: nhan_vien, name: Nhân viên, note: Dùng tài khoản nào, ai giữ }
-knowledge: [đường dẫn tài liệu nghiệp vụ]
+knowledge: [link hoặc tên tài liệu nghiệp vụ]
 data_prefix: "[QATEST]"
 forbidden_actions: [thao tác không được làm]
 mask_selectors: [CSS selector vùng cần che khi chụp]
@@ -19,10 +21,10 @@ document:
   code_prefix: ERP          # đứng đầu mã tài liệu
   color: "1F4E79"
   font: Times New Roman
-  logo: ""                  # PNG/JPG, tính từ thư mục qa/
+  logo: ""                  # PNG/JPG, tính từ thư mục test
 ```
 
-## 2. `qa/cases/<chức-năng>.yaml`
+## 2. `cases/<chức-năng>.yaml`
 ```yaml
 feature: ma-chuc-nang
 title: Tên chức năng
@@ -46,15 +48,16 @@ cases:
     expected: [...]
 ```
 
-## 3. `qa/runs/<lần chạy>/result.yaml`
+## 3. `runs/<lần chạy>/result.yaml`
+
+Cùng thư mục phải có `cases.yaml`, là bản sao bộ test case lúc chạy. Nhờ vậy báo cáo cũ không đổi khi bộ case được sửa.
 ```yaml
 run_id: 2026-01-01-01
-case_version: "1.0"         # đúng version của bộ test case lúc chạy
 date: 01/01/2026
 environment: Staging
 url: https://...
-browser: Chrome 140
-build: Phiên bản hoặc commit
+browser: Trình duyệt trong Claude Desktop
+build: Phiên bản hiện trên màn hình, nếu có
 tester: Họ tên người phụ trách (Claude hỗ trợ thao tác)
 roles: [Nhân viên]
 summary: [Nhận xét ngắn]
@@ -65,7 +68,7 @@ results:
     note: ""                # bắt buộc với blocked, not_run
     defects: [LOI-01]       # bắt buộc với fail
     evidence:               # bắt buộc với pass
-      - { file: evidence/ABC-01-01.png, caption: Đơn xuất hiện trong danh sách }
+      - { file: evidence/ABC-01-01.jpg, caption: Đơn xuất hiện trong danh sách }
 defects:
   - id: LOI-01
     case: ABC-01
@@ -77,3 +80,11 @@ defects:
     evidence: []
     confirmed_by: ""        # chỉ điền khi người dùng xác nhận
 ```
+
+## 4. Tự soát trước khi đưa người dùng
+Trang `xuat-tai-lieu.html` kiểm tra lại các điều này và từ chối xuất nếu sai.
+- Mã case không trùng; đủ `title`, `group`, `priority`, `source`, `steps`, `expected`.
+- `approved` có `approved_by` và `approved_at`.
+- Mỗi case trong `cases.yaml` có đúng một dòng kết quả.
+- `pass` có ảnh, file ảnh tồn tại, là PNG hoặc JPG. `fail` có mã lỗi đã mô tả ở `defects`. `blocked`, `not_run` có `note`.
+- Chuỗi có dấu phẩy hoặc hai chấm nằm trong ngoặc kép.

@@ -1,7 +1,4 @@
-// Xuất tài liệu Word cho QA. Nguồn của qa-doc.mjs (bản đóng gói) — sửa file này rồi build lại, xem README.
-import fs from 'node:fs';
-import path from 'node:path';
-
+// Trang xuất tài liệu Word, chạy hoàn toàn trong trình duyệt. Sửa file này rồi chạy build.sh.
 import {
   AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, Header, HeadingLevel, ImageRun,
   LevelFormat, Packer, PageBreak, PageNumber, PageOrientation, Paragraph, ShadingType, Table,
@@ -22,22 +19,33 @@ const SEVERITIES = ['Nghiêm trọng', 'Cao', 'Trung bình', 'Thấp'];
 const PORTRAIT = 9638; // A4, lề trái phải 2cm (DXA)
 const LANDSCAPE = 14570;
 
+// ---------- Thư mục người dùng chọn ----------
+let files = new Map(); // đường dẫn tính từ thư mục chứa project.yaml → Uint8Array
+const join = (...parts) => {
+  const out = [];
+  for (const part of parts.join('/').split('/')) {
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return out.join('/');
+};
+const dirname = (file) => file.split('/').slice(0, -1).join('/');
+const readText = (file) => {
+  if (!files.has(file)) throw new Error(`Không tìm thấy file: ${file}`);
+  return new TextDecoder().decode(files.get(file)).replaceAll('\r\n', '\n');
+};
+
 // ---------- Đọc và kiểm tra dữ liệu ----------
-const errors = [];
+let errors = [];
 const fail = (msg) => errors.push(msg);
 const text = (v) => (v === undefined || v === null ? '' : String(v).trim());
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
-function readYaml(file) {
-  if (!fs.existsSync(file)) {
-    throw new Error(`Không tìm thấy file: ${file}`);
-  }
-  // Schema 'failsafe' giữ mọi giá trị là chuỗi: ngày, "1.0" không bị đổi kiểu.
-  return parseYaml(fs.readFileSync(file, 'utf8'));
-}
+const readYaml = (file) => parseYaml(readText(file));
 
 /** `{ change: a, b }` thiếu ngoặc kép bị YAML hiểu "b" là một khóa → mất chữ mà không báo. */
 function parseYaml(source) {
+  // Schema 'failsafe' giữ mọi giá trị là chuỗi: ngày, "1.0" không bị đổi kiểu.
   const data = YAML.parse(source, { schema: 'failsafe' }) ?? {};
   const visit = (node) => {
     if (!node || typeof node !== 'object') return;
@@ -74,14 +82,14 @@ function checkCases(data) {
 }
 
 function checkRun(run, ids, runDir) {
-  for (const key of ['run_id', 'case_version', 'date', 'environment', 'tester']) {
+  for (const key of ['run_id', 'date', 'environment', 'tester']) {
     if (!text(run[key])) fail(`Lần chạy thiếu "${key}"`);
   }
   const defectIds = new Set(list(run.defects).map((d) => text(d.id)));
   const evidence = (owner, items) => {
     for (const e of list(items)) {
       if (!text(e.file)) fail(`${owner}: ảnh thiếu "file"`);
-      else if (!fs.existsSync(path.join(runDir, text(e.file)))) fail(`${owner}: không thấy ảnh ${e.file}`);
+      else if (!files.has(join(runDir, text(e.file)))) fail(`${owner}: không thấy ảnh ${e.file}`);
     }
   };
   const seen = new Set();
@@ -106,11 +114,9 @@ function checkRun(run, ids, runDir) {
   }
 }
 
+class DataError extends Error {}
 function stopIfErrors() {
-  if (errors.length > 0) {
-    console.error(`Dữ liệu chưa hợp lệ (${errors.length}):\n- ${errors.join('\n- ')}`);
-    process.exit(1);
-  }
+  if (errors.length > 0) throw new DataError(errors.join('\n'));
 }
 
 // ---------- Khối dựng tài liệu ----------
@@ -118,7 +124,7 @@ let theme;
 const run = (value, opts = {}) => new TextRun({ text: text(value), ...opts });
 const para = (value, opts = {}, runOpts = {}) =>
   new Paragraph({ spacing: { after: 100 }, ...opts, children: Array.isArray(value) ? value : [run(value, runOpts)] });
-const outline = []; // tiêu đề cấp 1–2 theo thứ tự, để điền sẵn mục lục
+let outline = []; // tiêu đề cấp 1–2 theo thứ tự, để điền sẵn mục lục
 const noteHeading = (title, level) => { if (level <= 2) outline.push({ title, level }); };
 const heading = (value, level = 1) => {
   noteHeading(text(value), level);
@@ -181,18 +187,19 @@ const signTable = (roles) => [
   table(roles, [roles.map(() => ['(Ký, ghi rõ họ tên)', '', '', '', 'Ngày:'])], roles.map(() => 1)),
 ];
 
-function imageSize(buf) {
-  if (buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47) {
-    return { type: 'png', width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+function imageSize(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length > 24 && view.getUint32(0) === 0x89504e47) {
+    return { type: 'png', width: view.getUint32(16), height: view.getUint32(20) };
   }
-  if (buf[0] === 0xff && buf[1] === 0xd8) {
-    for (let i = 2; i < buf.length - 9;) {
-      if (buf[i] !== 0xff) { i++; continue; }
-      const marker = buf[i + 1];
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    for (let i = 2; i < bytes.length - 9;) {
+      if (bytes[i] !== 0xff) { i++; continue; }
+      const marker = bytes[i + 1];
       if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-        return { type: 'jpg', height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+        return { type: 'jpg', height: view.getUint16(i + 5), width: view.getUint16(i + 7) };
       }
-      i += 2 + buf.readUInt16BE(i + 2);
+      i += 2 + view.getUint16(i + 2);
     }
   }
   throw new Error('Ảnh phải là PNG hoặc JPG');
@@ -200,7 +207,8 @@ function imageSize(buf) {
 
 let figure = 0;
 function image(file, caption, max = { width: 600, height: 400 }) {
-  const data = fs.readFileSync(file);
+  const data = files.get(file);
+  if (!data) throw new Error(`Không tìm thấy ảnh: ${file}`);
   const size = imageSize(data);
   const scale = Math.min(max.width / size.width, max.height / size.height, 1);
   figure += 1;
@@ -218,10 +226,10 @@ function image(file, caption, max = { width: 600, height: 400 }) {
 }
 
 function cover(kind, title, meta, project) {
-  const logo = text(project.document?.logo) && path.resolve(project.dir, project.document.logo);
+  const logo = text(project.document?.logo) && join(project.document.logo);
   const out = [];
-  if (logo && fs.existsSync(logo)) {
-    const data = fs.readFileSync(logo);
+  if (logo && files.has(logo)) {
+    const data = files.get(logo);
     const s = imageSize(data);
     const k = Math.min(180 / s.width, 80 / s.height);
     out.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: s.type, data, transformation: { width: Math.round(s.width * k), height: Math.round(s.height * k) }, altText: { name: 'Logo', title: 'Logo', description: 'Logo' } })] }));
@@ -254,7 +262,7 @@ function pageProps(landscape) {
   };
 }
 
-async function save(out, title, code, sections) {
+async function save(name, title, code, sections) {
   const line = (pos) => ({ [pos]: { style: BorderStyle.SINGLE, size: 6, color: theme.color, space: 4 } });
   const h = (size, before, after, color) => ({
     run: { font: theme.font, size, bold: true, color }, paragraph: { spacing: { before, after }, keepNext: true },
@@ -279,15 +287,13 @@ async function save(out, title, code, sections) {
       ? new TableOfContents('Mục lục', { hyperlink: true, headingStyleRange: '1-2', cachedEntries: outline })
       : c)) })),
   });
-  fs.mkdirSync(path.dirname(out), { recursive: true });
   // Nén lại, bỏ mục thư mục trong ZIP: Word có thể từ chối file như vậy khi mở qua dịch vụ cloud.
-  const packed = await JSZip.loadAsync(await Packer.toBuffer(doc));
+  const packed = await JSZip.loadAsync(await Packer.toArrayBuffer(doc));
   const clean = new JSZip();
   for (const entry of Object.values(packed.files)) {
-    if (!entry.dir) clean.file(entry.name, await entry.async('nodebuffer'), { createFolders: false });
+    if (!entry.dir) clean.file(entry.name, await entry.async('uint8array'), { createFolders: false });
   }
-  fs.writeFileSync(out, await clean.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
-  console.log(`Đã tạo: ${path.relative(process.cwd(), out)}`);
+  return [{ name: `${name}.docx`, blob: await clean.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }) }];
 }
 
 // ---------- Tài liệu 1: bộ test case ----------
@@ -334,7 +340,7 @@ async function buildTestcase(project, data, out) {
       [10, 17, 15, 21, 21, 7, 10], LANDSCAPE), gap());
   }
   const sign = [heading('Phê duyệt'), ...signTable(['Người soạn', 'Đại diện nghiệp vụ', 'Người duyệt'])];
-  await save(out, `Bộ test case: ${data.title}`, code, [{ children: front }, { landscape: true, children: detail }, { children: sign }]);
+  return save(out, `Bộ test case: ${data.title}`, code, [{ children: front }, { landscape: true, children: detail }, { children: sign }]);
 }
 
 // ---------- Tài liệu 2: báo cáo kiểm thử ----------
@@ -377,16 +383,16 @@ async function buildReport(project, data, runData, runDir, out) {
       ['Test case', d.case], ['Mức độ', d.severity], ['Các bước tái hiện', numbered(d.steps)],
       ['Kết quả mong đợi', d.expected], ['Kết quả thực tế', d.actual],
       ['Xác nhận', text(d.confirmed_by) ? `${d.confirmed_by} xác nhận là lỗi` : 'Chờ người phụ trách xác nhận'],
-    ]), ...list(d.evidence).flatMap((e) => image(path.join(runDir, text(e.file)), e.caption)));
+    ]), ...list(d.evidence).flatMap((e) => image(join(runDir, text(e.file)), e.caption)));
   }
   children.push(heading('5. Hình ảnh bằng chứng'));
   const proven = rows.filter(({ r }) => list(r.evidence).length > 0);
   if (proven.length === 0) children.push(para('Chưa có hình ảnh.'));
   for (const { c, r } of proven) {
-    children.push(heading(`${c.id}: ${c.title}`, 2), ...list(r.evidence).flatMap((e) => image(path.join(runDir, text(e.file)), e.caption)));
+    children.push(heading(`${c.id}: ${c.title}`, 2), ...list(r.evidence).flatMap((e) => image(join(runDir, text(e.file)), e.caption)));
   }
   children.push(heading('6. Xác nhận'), ...signTable(['Người kiểm thử', 'Đại diện nghiệp vụ', 'Người duyệt']));
-  await save(out, `Báo cáo kiểm thử: ${data.title}`, code, [{ children }]);
+  return save(out, `Báo cáo kiểm thử: ${data.title}`, code, [{ children }]);
 }
 
 // ---------- Tài liệu 3: nghiệp vụ chức năng (Markdown → Word) ----------
@@ -446,7 +452,7 @@ function markdown(tokens, dir) {
     }
     if (t.type === 'paragraph') {
       const img = t.tokens.length === 1 && t.tokens[0].type === 'image' ? t.tokens[0] : null;
-      return img ? image(path.resolve(dir, img.href), img.text) : [para(inline(t.tokens))];
+      return img ? image(join(dir, decodeURI(img.href)), img.text) : [para(inline(t.tokens))];
     }
     if (t.type === 'list') { instance += 1; return items({ ...t, instance }, 0); }
     if (t.type === 'table') {
@@ -460,7 +466,7 @@ function markdown(tokens, dir) {
 }
 
 async function buildSpec(project, file, out) {
-  const raw = fs.readFileSync(file, 'utf8');
+  const raw = readText(file);
   const m = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   if (!m) throw new Error('Tài liệu nghiệp vụ thiếu phần đầu giữa hai dòng ---');
   const meta = parseYaml(m[1]);
@@ -476,58 +482,108 @@ async function buildSpec(project, file, out) {
     para('LỊCH SỬ PHIÊN BẢN', { spacing: { after: 160 } }, { bold: true, size: 28, color: theme.color }),
     table(['Phiên bản', 'Ngày', 'Người sửa', 'Nội dung thay đổi'], list(meta.history).map((h) => [h.version, h.date, h.author, h.change]), [14, 16, 22, 48]), gap(),
     ...toc(),
-    ...markdown(marked.lexer(m[2]), path.dirname(file)),
+    ...markdown(marked.lexer(m[2]), dirname(file)),
     heading('Phê duyệt'), ...signTable(['Người soạn', 'Đại diện nghiệp vụ', 'Người duyệt']),
   ];
-  await save(out, `Tài liệu nghiệp vụ: ${meta.title}`, code, [{ children }]);
+  const result = await save(out, `Tài liệu nghiệp vụ: ${meta.title}`, code, [{ children }]);
   // Bản cho kho tài liệu AI: bỏ phần đầu và ghi chú nội bộ. Chỉ xuất khi đã duyệt.
-  const kb = out.replace(/\.docx$/, '.md');
   if (meta.status === 'approved') {
-    fs.writeFileSync(kb, `${m[2].replaceAll(/<!--[\s\S]*?-->/g, '').trim()}\n\nCập nhật: ${meta.updated_at}\n`);
-    console.log(`Đã tạo: ${path.relative(process.cwd(), kb)}`);
+    const body = m[2].replaceAll(/<!--[\s\S]*?-->/g, '').trim();
+    result.push({ name: `${out}.md`, blob: new Blob([`${body}\n\nCập nhật: ${meta.updated_at}\n`], { type: 'text/markdown' }) });
   } else {
-    fs.rmSync(kb, { force: true });
-    console.log(`Bản nháp: còn ${pending} chỗ [CẦN XÁC NHẬN], chưa xuất bản cho kho tài liệu.`);
+    result.note = `Bản nháp, còn ${pending} chỗ [CẦN XÁC NHẬN].`;
+  }
+  return result;
+}
+
+// ---------- Trang ----------
+/** Mỗi tài liệu xuất được: tiêu đề, file nguồn, hàm dựng. */
+function findJobs(project) {
+  const base = (file) => file.split('/').pop().replace(/\.(ya?ml|md)$/, '');
+  const jobs = [];
+  for (const file of [...files.keys()].sort()) {
+    if (/^cases\/[^/]+\.ya?ml$/.test(file)) {
+      jobs.push({ kind: 'Bộ test case', file, build: () => {
+        const data = readYaml(file);
+        checkCases(data);
+        stopIfErrors();
+        return buildTestcase(project, data, `${base(file)}-test-case`);
+      } });
+    } else if (/^docs\/[^/]+\.md$/.test(file)) {
+      jobs.push({ kind: 'Tài liệu nghiệp vụ', file, build: () => buildSpec(project, file, `${base(file)}-tai-lieu-nghiep-vu`) });
+    } else if (/^runs\/[^/]+\/result\.ya?ml$/.test(file)) {
+      jobs.push({ kind: 'Báo cáo kiểm thử', file, build: () => {
+        const dir = dirname(file);
+        const data = readYaml(`${dir}/cases.yaml`);
+        const result = readYaml(file);
+        checkRun(result, checkCases(data), dir);
+        stopIfErrors();
+        return buildReport(project, data, result, dir, `${text(data.feature)}-bao-cao-${text(result.run_id)}`);
+      } });
+    }
+  }
+  return jobs;
+}
+
+const $ = (id) => document.getElementById(id);
+function element(tag, content, className) {
+  const el = document.createElement(tag);
+  if (content) el.textContent = content;
+  if (className) el.className = className;
+  return el;
+}
+
+async function showJob(job) {
+  const card = element('li', '', 'card');
+  card.append(element('strong', job.kind), element('span', job.file, 'path'));
+  $('list').append(card);
+  errors = [];
+  outline = [];
+  figure = 0;
+  try {
+    const result = await job.build();
+    if (result.note) card.append(element('p', result.note, 'note'));
+    for (const { name, blob } of result) {
+      const link = element('a', `Tải ${name}`, 'button');
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      card.append(link);
+    }
+  } catch (error) {
+    card.classList.add('bad');
+    card.append(element('p', 'Chưa xuất được, cần sửa:'));
+    const problems = element('ul');
+    for (const line of error.message.split('\n')) problems.append(element('li', line));
+    card.append(problems);
   }
 }
 
-// ---------- Lệnh ----------
-const USAGE = `Cách dùng (chạy ở thư mục gốc dự án):
-  node qa-doc.mjs check    <qa/cases/X.yaml> [qa/runs/<lần chạy>/result.yaml]
-  node qa-doc.mjs testcase <qa/cases/X.yaml>
-  node qa-doc.mjs report   <qa/cases/X.yaml> <qa/runs/<lần chạy>/result.yaml>
-  node qa-doc.mjs spec     <qa/docs/X.md>
-File Word nằm ở qa/output/.`;
-
-async function main() {
-  const [command, first, second] = process.argv.slice(2);
-  if (!['check', 'testcase', 'report', 'spec'].includes(command) || !first || (command === 'report' && !second)) {
-    console.error(USAGE);
-    process.exit(2);
+async function open(selected) {
+  $('list').replaceChildren();
+  $('status').textContent = 'Đang đọc...';
+  // Chọn cả thư mục thì có webkitRelativePath; bỏ phần đứng trước project.yaml.
+  const paths = selected.map((f) => [f.webkitRelativePath || f.name, f]);
+  const root = paths.map(([p]) => p).filter((p) => p.split('/').pop() === 'project.yaml').sort((a, b) => a.length - b.length)[0];
+  if (!root) {
+    $('status').textContent = 'Thư mục này không có project.yaml. Hãy chọn đúng thư mục test của dự án.';
+    return;
   }
-  const project = readYaml('qa/project.yaml');
-  project.dir = path.resolve('qa');
-  const d = project.document ?? {};
-  theme = { company: text(d.company), department: text(d.department), font: text(d.font) || 'Times New Roman', color: text(d.color).replace('#', '') || '1F4E79' };
-  const output = (name) => path.resolve('qa/output', `${name}.docx`);
-  if (command === 'spec') {
-    const name = path.basename(first, '.md');
-    return buildSpec(project, path.resolve(first), output(`${name}-tai-lieu-nghiep-vu`));
+  const prefix = root.slice(0, -'project.yaml'.length);
+  const wanted = paths.filter(([p]) => p.startsWith(prefix) && /\.(ya?ml|md|png|jpe?g)$/i.test(p) && !p.slice(prefix.length).startsWith('output/'));
+  files = new Map(await Promise.all(wanted.map(async ([p, f]) => [p.slice(prefix.length).normalize('NFC'), new Uint8Array(await f.arrayBuffer())])));
+  errors = [];
+  try {
+    const project = readYaml('project.yaml');
+    stopIfErrors();
+    const d = project.document ?? {};
+    theme = { company: text(d.company), department: text(d.department), font: text(d.font) || 'Times New Roman', color: text(d.color).replace('#', '') || '1F4E79' };
+    const jobs = findJobs(project);
+    // Lần lượt: các hàm dựng dùng chung bộ đếm hình và mục lục.
+    for (const job of jobs) await showJob(job);
+    $('status').textContent = jobs.length > 0 ? `${text(project.name)}: ${jobs.length} tài liệu` : 'Chưa có test case, kết quả hay tài liệu nào.';
+  } catch (error) {
+    $('status').textContent = `Không đọc được project.yaml: ${error.message}`;
   }
-  const data = readYaml(first);
-  const ids = checkCases(data);
-  const name = path.basename(first).replace(/\.ya?ml$/, '');
-  const runData = second ? readYaml(second) : null;
-  const runDir = second ? path.dirname(path.resolve(second)) : '';
-  if (runData) {
-    checkRun(runData, ids, runDir);
-    if (text(runData.case_version) !== text(data.version)) fail(`Lần chạy dùng bộ case phiên bản ${text(runData.case_version) || '?'}, file hiện tại là ${data.version}: lấy đúng phiên bản cũ từ git hoặc tạo lần chạy mới`);
-  }
-  if (command === 'report' && data.status !== 'approved') console.error('Lưu ý: bộ test case chưa được duyệt, báo cáo sẽ ghi rõ là bản nháp.');
-  stopIfErrors();
-  if (command === 'check') return console.log(`Hợp lệ: ${ids.size} test case${runData ? `, ${list(runData.results).length} kết quả` : ''}.`);
-  if (command === 'testcase') return buildTestcase(project, data, output(`${name}-test-case`));
-  return buildReport(project, data, runData, runDir, output(`${name}-bao-cao-${text(runData.run_id)}`));
 }
 
-main().catch((error) => { console.error(`Lỗi: ${error.message}`); process.exit(1); });
+$('folder').addEventListener('change', (event) => open([...event.target.files]));
