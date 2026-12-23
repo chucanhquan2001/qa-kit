@@ -1,0 +1,8 @@
+{
+  "name": "qa-kit-local",
+  "metadata": { "description": "Bộ công cụ kiểm thử nghiệp vụ nội bộ" },
+  "owner": { "name": "Bộ phận Chuyển đổi số" },
+  "plugins": [
+    { "name": "qa-kit", "source": "./", "description": "Kiểm thử nghiệp vụ trên trình duyệt và xuất tài liệu Word." }
+  ]
+}
